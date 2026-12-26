@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#05080f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>AR 掌心魔法圣诞树 · Hand-Tracked WebAR</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>🎄</text></svg>" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <!-- Layer 0: Full-screen Live AR Camera Passthrough -->
+  <video id="camera-video" autoplay playsinline muted></video>
+
+  <!-- Fallback atmospheric backdrop (used only in Demo/No-Camera mode) -->
+  <div id="demo-backdrop" class="demo-backdrop hidden" aria-hidden="true"></div>
+
+  <!-- Layer 1: Three.js Transparent 3D Particle Christmas Tree -->
+  <canvas id="webgl-canvas"></canvas>
+
+  <!-- Layer 2: Additive Screen-Blend Optical Flares, Bokeh & Shooting Streaks -->
+  <canvas id="bloom-canvas"></canvas>
+
+  <!-- Optional Hand Skeleton Debug Overlay (hidden by default) -->
+  <canvas id="debug-canvas" class="hidden"></canvas>
+
+  <!-- Minimalist Floating AR HUD -->
+  <header id="hud-top" class="hud-top hidden">
+    <div id="gesture-pill" class="glass-pill" role="status" aria-live="polite">
+      <span id="gesture-dot" class="status-dot"></span>
+      <span id="gesture-text">准备就绪 · 伸出手掌</span>
+    </div>
+
+    <div class="hud-actions" role="toolbar" aria-label="AR 控制栏">
+      <button id="btn-camera-flip" class="icon-btn" type="button" title="切换前/后置摄像头" aria-label="切换前/后置摄像头">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 7v6h-6" />
+          <path d="M3 17v-6h6" />
+          <path d="M20.49 9A9 9 0 0 0 5.64 5.64L3 8" />
+          <path d="M3.51 15a9 9 0 0 0 14.85 3.36L21 16" />
+        </svg>
+      </button>
+
+      <button id="btn-theme" class="icon-btn" type="button" title="切换圣诞树配色" aria-label="切换圣诞树配色">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="13.5" cy="6.5" r="1.2" fill="currentColor" />
+          <circle cx="17.5" cy="10.5" r="1.2" fill="currentColor" />
+          <circle cx="8.5" cy="7.5" r="1.2" fill="currentColor" />
+          <circle cx="6.5" cy="12.5" r="1.2" fill="currentColor" />
+          <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9z" />
+        </svg>
+      </button>
+
+      <button id="btn-snapshot" class="icon-btn" type="button" title="拍一张 AR 照片" aria-label="拍一张 AR 照片">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+          <circle cx="12" cy="13" r="3.5" />
+        </svg>
+      </button>
+
+      <button id="btn-sound" class="icon-btn active" type="button" title="音效开关" aria-label="音效开关">
+        <svg class="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+        </svg>
+        <svg class="icon-sound-off hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+          <line x1="23" y1="9" x2="17" y2="15" />
+          <line x1="17" y1="9" x2="23" y2="15" />
+        </svg>
+      </button>
+
+      <button id="btn-touch-mode" class="icon-btn" type="button" title="切换触控/手势模式" aria-label="切换触控/手势模式">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 11V6a2 2 0 0 0-4 0v4" />
+          <path d="M14 10V4a2 2 0 0 0-4 0v6" />
+          <path d="M10 10.5V6a2 2 0 0 0-4 0v8" />
+          <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+        </svg>
+      </button>
+
+      <button id="btn-clean" class="icon-btn" type="button" title="纯净录屏模式（轻点屏幕恢复）" aria-label="纯净录屏模式">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Subtle Bottom Hint & Morph Meter -->
+  <footer id="hud-bottom" class="hud-bottom hidden">
+    <div id="hint-banner" class="hint-banner">
+      <span class="hint-chip">✊ 握拳：凝聚金色星核</span>
+      <span class="hint-sep">·</span>
+      <span class="hint-chip">🖐️ 张掌：绽放 3D 圣诞树</span>
+    </div>
+    <div id="touch-controls" class="touch-controls hidden">
+      <button id="btn-hold-orb" class="touch-pill" type="button">按住握拳聚光 · 松开绽放圣诞树</button>
+    </div>
+  </footer>
+
+  <!-- Toast notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Camera Flash Effect on Snapshot -->
+  <div id="shutter-flash" class="shutter-flash" aria-hidden="true"></div>
+
+  <!-- Welcome / Start Overlay -->
+  <main id="start-screen" class="start-screen">
+    <div class="start-card">
+      <div class="start-badge">WebAR · 手势空间魔法</div>
+      <h1 class="start-title">掌心 3D 粒子圣诞树</h1>
+      <p class="start-subtitle">
+        开启实景透视摄像头，在现实世界中伸出你的手——<br />
+        握拳凝聚金色光核，张开手掌瞬间绽放漫天星光圣诞树。
+      </p>
+
+      <div class="gesture-guide">
+        <div class="guide-item">
+          <div class="guide-icon" aria-hidden="true">✊</div>
+          <div>
+            <div class="guide-name">握拳凝聚</div>
+            <div class="guide-desc">在指尖凝结炽热金色能量球</div>
+          </div>
+        </div>
+        <div class="guide-item">
+          <div class="guide-icon" aria-hidden="true">🖐️</div>
+          <div>
+            <div class="guide-name">张掌绽放</div>
+            <div class="guide-desc">在掌心上方凭空召唤 3D 圣诞树</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="loading-progress" class="loading-progress hidden">
+        <div class="spinner"></div>
+        <span id="loading-text">正在初始化 3D 粒子引擎...</span>
+      </div>
+
+      <div id="error-box" class="error-box hidden" role="alert"></div>
+
+      <div class="start-buttons">
+        <button id="btn-start-ar" class="btn-primary" type="button">
+          ✨ 开启实景 AR 魔法
+        </button>
+        <button id="btn-start-demo" class="btn-secondary" type="button">
+          无摄像头 · 触控体验模式
+        </button>
+      </div>
+
+      <p class="start-footnote">
+        手机端默认开启后置摄像头（像 VR/MR 透视一样），可随时一键切换前置自拍。<br />
+        所有手势识别均在本地运行，画面不上传服务器。
+      </p>
+    </div>
+  </main>
+
+  <script type="module" src="./js/main.js?v=2"></script>
+</body>
+</html>
