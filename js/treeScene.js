@@ -107,11 +107,11 @@ function randomSpherePoint(rand, radiusMin, radiusMax) {
 
 // Compute lush tiered pine radius at normalized height h in [0..1] and angle theta
 function pineRadiusAt(h, theta) {
-  const baseRadius = 0.76 * Math.pow(1.0 - h, 0.86);
+  const baseRadius = 0.78 * Math.pow(1.0 - h, 0.85);
   const tiers = 6.5;
   const tierPhase = (h * tiers) % 1.0;
-  // Sawtooth-like pine bough skirt: wide near bottom of each tier, tucked near top
-  const tierFlare = 0.78 + 0.30 * Math.pow(1.0 - tierPhase, 0.72);
+  // Crisp scalloped pine bough skirt: clear layered silhouette
+  const tierFlare = 0.72 + 0.36 * Math.pow(1.0 - tierPhase, 0.65);
   // Subtle organic branch lobes around circumference
   const lobeCount = Math.max(5, Math.round(9 - h * 4));
   const lobeWave = 0.90 + 0.14 * Math.cos(theta * lobeCount + Math.floor(h * tiers) * 1.15);
@@ -120,22 +120,24 @@ function pineRadiusAt(h, theta) {
 
 const COMMON_MORPH_GLSL = /* glsl */ `
   vec3 computeMorphPos(vec3 orbPos, vec3 treePos, float morph, float delay, float swirlDir, float time) {
-    float localM = clamp((morph - delay * 0.34) / (1.0 - delay * 0.34), 0.0, 1.0);
-    // Smooth elastic ease-out when blooming
-    float ease = localM * localM * (3.0 - 2.0 * localM);
+    // Tight stagger (0.08) ensures the crown & top star bloom crisply with zero noticeable lag
+    float localM = clamp((morph - delay * 0.08) / (1.0 - delay * 0.08), 0.0, 1.0);
+    // Snappy cubic ease-out when blooming
+    float inv = 1.0 - localM;
+    float ease = 1.0 - inv * inv * inv;
     float burstArc = sin(ease * 3.14159265);
 
     vec3 pos = mix(orbPos, treePos, ease);
 
     // Helical vortex swirl while morphing between orb and tree
-    float spinAngle = burstArc * (2.6 + delay * 1.8) * swirlDir;
+    float spinAngle = burstArc * (2.1 + delay * 1.2) * swirlDir;
     float cs = cos(spinAngle);
     float sn = sin(spinAngle);
     pos.xz = mat2(cs, -sn, sn, cs) * pos.xz;
 
     // Slight radial puff during transition for dramatic magic bloom
-    pos.xz *= (1.0 + burstArc * 0.24);
-    pos.y += burstArc * 0.14 * (0.4 + delay);
+    pos.xz *= (1.0 + burstArc * 0.18);
+    pos.y += burstArc * 0.10 * (0.3 + delay);
 
     // Living energy pulse when condensed as fist orb
     float orbActivity = (1.0 - ease);
@@ -228,6 +230,7 @@ export class ChristmasTreeScene {
     this._buildFairyLights();
     this._buildStarTopper();
     this._buildCoreEmbers();
+    this._buildAmbientSpaceField();
     this._buildBurstField();
 
     // Animation state
@@ -303,12 +306,14 @@ export class ChristmasTreeScene {
 
   _buildFoliage() {
     const THREE = this.THREE;
-    const count = this.isMobile ? 4200 : 5600;
+    const pineCount = this.isMobile ? 5600 : 7000;
+    const trunkCount = 220;
+    const count = pineCount + trunkCount;
     const rand = mulberry32(20261225);
 
     const treePos = new Float32Array(count * 3);
     const orbPos = new Float32Array(count * 3);
-    const radialMix = new Float32Array(count); // 0 = dark inner core, 1 = bright outer tip
+    const radialMix = new Float32Array(count); // -1 = wooden trunk, 0 = dark inner core, 1 = bright outer tip
     const size = new Float32Array(count);
     const delay = new Float32Array(count);
     const seed = new Float32Array(count);
@@ -316,32 +321,53 @@ export class ChristmasTreeScene {
     const treeHeight = 1.92;
 
     for (let i = 0; i < count; i++) {
-      // Weighted toward fuller lower/mid boughs
-      const h = 1.0 - Math.pow(rand(), 0.74);
+      const isTrunk = i >= pineCount;
+      if (isTrunk) {
+        const theta = rand() * Math.PI * 2;
+        const r = Math.sqrt(rand()) * 0.105;
+        const y = -0.10 + rand() * 0.22;
+        treePos[i * 3] = Math.cos(theta) * r;
+        treePos[i * 3 + 1] = y;
+        treePos[i * 3 + 2] = Math.sin(theta) * r;
+
+        const [ox, oy, oz] = randomSpherePoint(rand, 0.02, 0.12);
+        orbPos[i * 3] = ox;
+        orbPos[i * 3 + 1] = oy;
+        orbPos[i * 3 + 2] = oz;
+
+        radialMix[i] = -1.0;
+        size[i] = 10 + rand() * 6;
+        delay[i] = rand() * 0.08;
+        seed[i] = rand();
+        continue;
+      }
+
+      // Weighted toward fuller lower/mid boughs while keeping crisp upper crown density
+      const h = 1.0 - Math.pow(rand(), 0.78);
       const theta = rand() * Math.PI * 2;
       const maxR = pineRadiusAt(h, theta);
 
-      // 35% inner dark volume for solid 3D presence over bright camera video, 65% outer bough needles
-      const isCore = rand() < 0.34;
-      const rFrac = isCore ? Math.pow(rand(), 0.65) * 0.68 : 0.62 + Math.pow(rand(), 0.55) * 0.42;
+      // 32% dense dark inner volume for crisp separation from bright camera feeds, 68% fine outer pine needles
+      const isCore = rand() < 0.32;
+      const rFrac = isCore ? Math.pow(rand(), 0.65) * 0.66 : 0.64 + Math.pow(rand(), 0.55) * 0.39;
       const r = maxR * rFrac;
 
       // Natural slight pine bough droop on outer tips
-      const droop = -0.055 * rFrac * (1.0 - h * 0.65);
-      const y = Math.max(0.02, h * treeHeight + droop + (rand() - 0.5) * 0.04);
+      const droop = -0.052 * rFrac * (1.0 - h * 0.65);
+      const y = Math.max(0.02, h * treeHeight + droop + (rand() - 0.5) * 0.026);
 
       treePos[i * 3] = Math.cos(theta) * r;
       treePos[i * 3 + 1] = y;
       treePos[i * 3 + 2] = Math.sin(theta) * r;
 
-      const [ox, oy, oz] = randomSpherePoint(rand, 0.02, 0.16);
+      const [ox, oy, oz] = randomSpherePoint(rand, 0.02, 0.15);
       orbPos[i * 3] = ox;
       orbPos[i * 3 + 1] = oy;
       orbPos[i * 3 + 2] = oz;
 
-      radialMix[i] = Math.min(1.0, Math.max(0.0, rFrac * 0.85 + h * 0.22));
-      size[i] = isCore ? 26 + rand() * 20 : 14 + rand() * 17;
-      delay[i] = h * 0.78 + rand() * 0.18;
+      radialMix[i] = Math.min(1.0, Math.max(0.0, rFrac * 0.88 + h * 0.18));
+      size[i] = isCore ? 14 + rand() * 8.5 : 7.5 + rand() * 7.0;
+      delay[i] = h * 0.30 + rand() * 0.08;
       seed[i] = rand();
     }
 
@@ -419,27 +445,34 @@ export class ChristmasTreeScene {
           float r = length(p);
           if (r > 0.5) discard;
 
-          // Soft organic pine-cluster sprite falloff
-          float core = smoothstep(0.5, 0.06, r);
-          float soft = pow(core, 1.45);
+          // Crisp, textured evergreen pine-cluster sprite (sharper silhouette over live AR video)
+          float crisp = smoothstep(0.5, 0.20, r);
+          float soft = pow(crisp, 0.92);
 
-          // Rich layered evergreen palette
-          vec3 pineColor = mix(uFoliageDeep, uFoliageMid, smoothstep(0.12, 0.68, vRadialMix));
-          pineColor = mix(pineColor, uFoliageTip, smoothstep(0.62, 0.96, vRadialMix));
+          vec3 pineColor;
+          float treeAlpha;
+          if (vRadialMix < -0.5) {
+            // Warm deep wood tree trunk base
+            pineColor = vec3(0.30, 0.16, 0.08) * (0.75 + 0.35 * vLight);
+            treeAlpha = soft * 0.90;
+          } else {
+            // Rich layered evergreen palette with crisp highlight contrast
+            pineColor = mix(uFoliageDeep * 0.88, uFoliageMid * 1.06, smoothstep(0.14, 0.66, vRadialMix));
+            pineColor = mix(pineColor, uFoliageTip * 1.08, smoothstep(0.64, 0.96, vRadialMix));
 
-          // Occasional frosted/sunlit needle tips
-          float frostSparkle = step(0.86, vSeed) * smoothstep(0.55, 1.0, vRadialMix);
-          float shimmer = 0.75 + 0.25 * sin(uTime * 3.4 + vSeed * 31.4);
-          pineColor = mix(pineColor, uFoliageFrost, frostSparkle * 0.55 * shimmer);
-          pineColor *= vLight;
+            // Delicate frosted/sunlit needle tips
+            float frostSparkle = step(0.84, vSeed) * smoothstep(0.58, 1.0, vRadialMix);
+            float shimmer = 0.78 + 0.22 * sin(uTime * 3.4 + vSeed * 31.4);
+            pineColor = mix(pineColor, uFoliageFrost, frostSparkle * 0.48 * shimmer);
+            pineColor *= vLight;
+            treeAlpha = soft * mix(0.92, 0.76, vRadialMix);
+          }
 
           // Warm golden energy color when condensed into the fist orb
           vec3 orbColor = mix(vec3(1.0, 0.62, 0.14), vec3(1.0, 0.96, 0.82), smoothstep(0.42, 0.04, r));
 
           vec3 col = mix(orbColor, pineColor, vMorph);
-
-          // Deeper core alpha when tree is formed gives solid 3D presence over bright camera feeds
-          float alpha = mix(soft * 0.45, soft * mix(0.82, 0.62, vRadialMix), vMorph) * uOpacity;
+          float alpha = mix(soft * 0.45, treeAlpha, vMorph) * uOpacity;
           gl_FragColor = vec4(col, alpha);
         }
       `,
@@ -455,7 +488,7 @@ export class ChristmasTreeScene {
 
   _buildOrnaments() {
     const THREE = this.THREE;
-    const count = this.isMobile ? 185 : 230;
+    const count = this.isMobile ? 215 : 260;
     const rand = mulberry32(990125);
 
     const treePos = new Float32Array(count * 3);
@@ -486,8 +519,8 @@ export class ChristmasTreeScene {
 
       const pick = rand();
       colorType[i] = pick < 0.52 ? 0.0 : pick < 0.86 ? 1.0 : 2.0;
-      size[i] = (17 + rand() * 11) * (1.08 - h * 0.26);
-      delay[i] = 0.12 + h * 0.72;
+      size[i] = (14.5 + rand() * 8.5) * (1.08 - h * 0.24);
+      delay[i] = 0.04 + h * 0.28;
       seed[i] = rand();
     }
 
@@ -554,8 +587,8 @@ export class ChristmasTreeScene {
           float r2 = dot(uv, uv);
           if (r2 > 1.0) discard;
 
-          // Analytic 3D glossy Christmas bauble sphere lighting
-          float sphereR = 0.74;
+          // Crisp analytic 3D glossy Christmas bauble sphere lighting
+          float sphereR = 0.80;
           float dist = sqrt(r2);
 
           vec3 baseCol = vColorType < 0.5
@@ -574,23 +607,23 @@ export class ChristmasTreeScene {
             vec3 H = normalize(L + V);
 
             float diff = max(dot(N, L), 0.0);
-            float spec = pow(max(dot(N, H), 0.0), 26.0);
-            float rim = pow(1.0 - max(N.z, 0.0), 2.4);
+            float spec = pow(max(dot(N, H), 0.0), 34.0);
+            float rim = pow(1.0 - max(N.z, 0.0), 2.2);
 
-            // Rich glossy ornament shading
-            vec3 shaded = baseCol * (0.36 + 0.78 * diff)
-              + vec3(1.0, 0.98, 0.92) * spec * 1.15
-              + mix(baseCol, vec3(1.0, 0.88, 0.55), 0.5) * rim * 0.48;
+            // High-clarity glossy ornament shading
+            vec3 shaded = baseCol * (0.34 + 0.82 * diff)
+              + vec3(1.0, 0.99, 0.94) * spec * 1.32
+              + mix(baseCol, vec3(1.0, 0.90, 0.58), 0.5) * rim * 0.42;
 
-            float edgeAA = smoothstep(sphereR, sphereR - 0.08, dist);
+            float edgeAA = smoothstep(sphereR, sphereR - 0.05, dist);
             finalCol = mix(vec3(1.0, 0.90, 0.55), shaded, vMorph);
-            alpha = mix(0.65, 0.96 * edgeAA, vMorph);
+            alpha = mix(0.65, 0.98 * edgeAA, vMorph);
           } else {
-            // Soft outer warm festive glow ring around each bauble
+            // Subtle crisp highlight rim around each bauble
             float halo = smoothstep(1.0, sphereR, dist);
-            float twinkle = 0.8 + 0.2 * sin(uTime * 3.0 + vSeed * 25.0);
+            float twinkle = 0.82 + 0.18 * sin(uTime * 3.0 + vSeed * 25.0);
             finalCol = mix(vec3(1.0, 0.82, 0.35), mix(baseCol, vec3(1.0, 0.9, 0.6), 0.55), vMorph);
-            alpha = halo * halo * 0.36 * twinkle;
+            alpha = halo * halo * 0.22 * twinkle;
           }
 
           gl_FragColor = vec4(finalCol, alpha * uOpacity);
@@ -608,7 +641,7 @@ export class ChristmasTreeScene {
 
   _buildGarland() {
     const THREE = this.THREE;
-    const primaryCount = this.isMobile ? 680 : 880;
+    const primaryCount = this.isMobile ? 860 : 1080;
     const haloCount = this.isMobile ? 280 : 360;
     const count = primaryCount + haloCount;
     const rand = mulberry32(771225);
@@ -631,8 +664,8 @@ export class ChristmasTreeScene {
       const theta = t * Math.PI * 2 * turns;
       const rBase = pineRadiusAt(h, theta) * 1.07 + 0.025;
 
-      const jitterR = halo ? (rand() - 0.5) * 0.09 : (rand() - 0.5) * 0.018;
-      const jitterY = halo ? (rand() - 0.5) * 0.08 : (rand() - 0.5) * 0.014;
+      const jitterR = halo ? (rand() - 0.5) * 0.075 : (rand() - 0.5) * 0.010;
+      const jitterY = halo ? (rand() - 0.5) * 0.065 : (rand() - 0.5) * 0.009;
       const r = rBase + jitterR;
 
       treePos[i * 3] = Math.cos(theta) * r;
@@ -648,8 +681,8 @@ export class ChristmasTreeScene {
       orbPos[i * 3 + 2] = Math.sin(oAngle) * oR;
 
       spiralT[i] = t;
-      size[i] = halo ? 11 + rand() * 14 : 15 + rand() * 8;
-      delay[i] = t * 0.82;
+      size[i] = halo ? 8 + rand() * 9 : 9.5 + rand() * 5.0;
+      delay[i] = t * 0.30;
       isHalo[i] = halo ? 1.0 : 0.0;
     }
 
@@ -714,14 +747,14 @@ export class ChristmasTreeScene {
           float r = length(p);
           if (r > 0.5) discard;
 
-          float core = exp(-r * r * 30.0);
-          float halo = exp(-r * r * 7.5);
+          float core = exp(-r * r * 44.0);
+          float halo = exp(-r * r * 11.5);
 
           vec3 col = mix(uGarlandOuter, uGarlandMid, smoothstep(0.45, 0.14, r));
-          col = mix(col, uGarlandCore, core * (0.7 + 0.3 * vPulse));
+          col = mix(col, uGarlandCore, core * (0.75 + 0.25 * vPulse));
 
-          float intensity = (core * 0.72 + halo * 0.36) * mix(1.0, 0.52, vIsHalo);
-          float alpha = clamp(intensity * (0.52 + 0.26 * vPulse), 0.0, 0.82) * uOpacity;
+          float intensity = (core * 0.82 + halo * 0.32) * mix(1.0, 0.48, vIsHalo);
+          float alpha = clamp(intensity * (0.58 + 0.28 * vPulse), 0.0, 0.88) * uOpacity;
           gl_FragColor = vec4(col, alpha);
         }
       `,
@@ -760,8 +793,8 @@ export class ChristmasTreeScene {
       orbPos[i * 3 + 2] = oz;
 
       phase[i] = rand() * Math.PI * 2;
-      size[i] = 10 + rand() * 11;
-      delay[i] = h * 0.75 + rand() * 0.2;
+      size[i] = 9.5 + rand() * 10;
+      delay[i] = h * 0.28 + rand() * 0.08;
       tint[i] = rand();
     }
 
@@ -911,8 +944,8 @@ export class ChristmasTreeScene {
       orbPos[i * 3 + 1] = oy;
       orbPos[i * 3 + 2] = oz;
 
-      size[i] = 6.5 + cw * 5.0 + rand() * 3.5;
-      delay[i] = 0.55 + rand() * 0.25;
+      size[i] = 6.2 + cw * 4.5 + rand() * 3.0;
+      delay[i] = 0.06 + rand() * 0.10;
       coreWeight[i] = cw;
     }
 
@@ -1110,11 +1143,176 @@ export class ChristmasTreeScene {
   }
 
   /**
+   * Full-screen 3D AR atmospheric field OUTSIDE the tree:
+   * drifting glowing winter snow, orbiting golden fairy dust, and crisp micro-sparkles
+   * filling the surrounding room with true spatial depth.
+   */
+  _buildAmbientSpaceField() {
+    const THREE = this.THREE;
+    const count = this.isMobile ? 860 : 1150;
+    const rand = mulberry32(882026);
+
+    const pos = new Float32Array(count * 3);
+    const seed = new Float32Array(count * 3); // x: phase, y: speed, z: type (0=snow, 1=orbit dust, 2=star glint)
+    const size = new Float32Array(count);
+
+    for (let i = 0; i < count; i++) {
+      const pick = rand();
+      let type = 0.0;
+      if (pick < 0.52) {
+        // Type 0: Full-screen 3D snow & stardust motes floating across the room
+        type = 0.0;
+        pos[i * 3] = (rand() - 0.5) * 6.8;
+        pos[i * 3 + 1] = (rand() - 0.5) * 5.8;
+        pos[i * 3 + 2] = -2.2 + rand() * 4.2;
+        size[i] = 6.5 + rand() * 11.0;
+      } else if (pick < 0.84) {
+        // Type 1: Wide golden fairy-dust vortex swirling outside the tree
+        type = 1.0;
+        const ang = rand() * Math.PI * 2;
+        const rad = 1.05 + rand() * 2.15;
+        pos[i * 3] = Math.cos(ang) * rad;
+        pos[i * 3 + 1] = -0.8 + rand() * 3.4;
+        pos[i * 3 + 2] = Math.sin(ang) * rad;
+        size[i] = 8.0 + rand() * 13.5;
+      } else {
+        // Type 2: Crisp 4-point outer air star glints
+        type = 2.0;
+        const ang = rand() * Math.PI * 2;
+        const rad = 1.15 + rand() * 2.55;
+        pos[i * 3] = Math.cos(ang) * rad;
+        pos[i * 3 + 1] = -1.2 + rand() * 4.0;
+        pos[i * 3 + 2] = -1.6 + rand() * 3.2;
+        size[i] = 12.0 + rand() * 15.0;
+      }
+
+      seed[i * 3] = rand() * Math.PI * 2;
+      seed[i * 3 + 1] = 0.45 + rand() * 0.95;
+      seed[i * 3 + 2] = type;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("aSeed", new THREE.BufferAttribute(seed, 3));
+    geo.setAttribute("aSize", new THREE.BufferAttribute(size, 1));
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        ...this.sharedUniforms,
+        ...this.themeUniforms,
+      },
+      vertexShader: /* glsl */ `
+        attribute vec3 aSeed;
+        attribute float aSize;
+
+        uniform float uTime;
+        uniform float uMorph;
+        uniform float uPixelRatio;
+
+        varying float vType;
+        varying float vTwinkle;
+        varying float vFade;
+
+        void main() {
+          float phase = aSeed.x;
+          float spd = aSeed.y;
+          float pType = aSeed.z;
+          vec3 p = position;
+
+          if (pType < 0.5) {
+            // Gentle 3D falling snow / stardust across entire AR camera frame
+            float fall = mod(p.y - uTime * (0.28 + spd * 0.34) + 2.9, 5.8) - 2.9;
+            p.y = fall;
+            p.x += sin(uTime * (0.6 + spd * 0.5) + phase) * 0.22;
+            p.z += cos(uTime * (0.5 + spd * 0.4) + phase) * 0.16;
+            vFade = smoothstep(-2.9, -2.2, fall) * smoothstep(2.9, 2.2, fall);
+          } else if (pType < 1.5) {
+            // Wide helical golden fairy dust drifting around and outside the tree
+            float ang = uTime * (0.22 + spd * 0.22) + phase * 0.15;
+            float cs = cos(ang);
+            float sn = sin(ang);
+            p.xz = mat2(cs, -sn, sn, cs) * p.xz;
+            p.y += sin(uTime * (0.9 + spd * 0.6) + phase) * 0.26;
+            vFade = 1.0;
+          } else {
+            // Slowly drifting outer-room star sparkles
+            p.x += sin(uTime * 0.35 + phase) * 0.18;
+            p.y += cos(uTime * 0.42 + phase) * 0.18;
+            vFade = 1.0;
+          }
+
+          float tw = 0.5 + 0.5 * sin(uTime * (2.2 + spd * 2.8) + phase);
+          vTwinkle = tw * tw;
+          vType = pType;
+
+          vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mvPos;
+
+          float depthScale = 4.6 / max(-mvPos.z, 0.9);
+          float bloomIn = smoothstep(0.12, 0.82, uMorph);
+          gl_PointSize = aSize * uPixelRatio * depthScale * (0.72 + 0.42 * vTwinkle) * bloomIn;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uGarlandCore;
+        uniform vec3 uGarlandMid;
+        uniform vec3 uFoliageFrost;
+        uniform float uOpacity;
+        uniform float uMorph;
+
+        varying float vType;
+        varying float vTwinkle;
+        varying float vFade;
+
+        void main() {
+          vec2 p = gl_PointCoord - 0.5;
+          float r = length(p);
+          if (r > 0.5) discard;
+
+          float bloomIn = smoothstep(0.14, 0.85, uMorph) * uOpacity * vFade;
+          if (bloomIn <= 0.01) discard;
+
+          vec3 col;
+          float alpha;
+          if (vType < 0.5) {
+            // Crisp snow / stardust mote
+            float disc = smoothstep(0.5, 0.12, r);
+            float core = exp(-r * r * 26.0);
+            col = mix(uFoliageFrost, vec3(1.0, 0.99, 0.96), 0.72);
+            alpha = (disc * 0.42 + core * 0.42) * (0.45 + 0.55 * vTwinkle) * bloomIn;
+          } else if (vType < 1.5) {
+            // Warm golden outer fairy dust
+            float core = exp(-r * r * 30.0);
+            float halo = exp(-r * r * 8.0);
+            col = mix(uGarlandMid, uGarlandCore, core);
+            alpha = (core * 0.72 + halo * 0.30) * (0.40 + 0.60 * vTwinkle) * bloomIn;
+          } else {
+            // Delicate 4-point cross glint in outer space
+            float core = exp(-r * r * 44.0);
+            float crossStar = exp(-abs(p.x) * 30.0) * exp(-abs(p.y) * 5.2)
+                            + exp(-abs(p.y) * 30.0) * exp(-abs(p.x) * 5.2);
+            col = mix(uGarlandCore, vec3(1.0, 0.99, 0.96), 0.65);
+            alpha = clamp((core * 0.68 + crossStar * 0.55) * (0.25 + 0.75 * vTwinkle), 0.0, 0.85) * bloomIn;
+          }
+
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+      ...this.safeAdditiveBlend,
+    });
+
+    this.ambientSpacePoints = new THREE.Points(geo, mat);
+    this.ambientSpacePoints.frustumCulled = false;
+    this.ambientSpacePoints.renderOrder = 0;
+    this.scene.add(this.ambientSpacePoints);
+  }
+
+  /**
    * World-space 3D magic burst & floating stardust pool (leaves stardust wake when moving hand!).
    */
   _buildBurstField() {
     const THREE = this.THREE;
-    this.burstCount = this.isMobile ? 360 : 520;
+    this.burstCount = this.isMobile ? 540 : 740;
 
     this.burstPos = new Float32Array(this.burstCount * 3);
     this.burstVel = new Float32Array(this.burstCount * 3);
@@ -1186,9 +1384,9 @@ export class ChristmasTreeScene {
   /**
    * Emit dramatic radial magic burst when opening palm (Fist -> Christmas Tree!).
    */
-  triggerBloomBurst(count = 160) {
+  triggerBloomBurst(count = 240) {
     const cx = this.rig.position.x;
-    const cy = this.rig.position.y + 0.65 * this.rigScale;
+    const cy = this.rig.position.y + 0.75 * this.rigScale;
     const cz = this.rig.position.z;
 
     for (let k = 0; k < count; k++) {
@@ -1197,30 +1395,30 @@ export class ChristmasTreeScene {
 
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
-      const speed = (1.1 + Math.random() * 2.8) * this.rigScale;
+      const speed = (1.4 + Math.random() * 3.8) * this.rigScale;
 
-      this.burstPos[idx * 3] = cx + (Math.random() - 0.5) * 0.25 * this.rigScale;
-      this.burstPos[idx * 3 + 1] = cy + (Math.random() - 0.5) * 0.45 * this.rigScale;
-      this.burstPos[idx * 3 + 2] = cz + (Math.random() - 0.5) * 0.25 * this.rigScale;
+      this.burstPos[idx * 3] = cx + (Math.random() - 0.5) * 0.35 * this.rigScale;
+      this.burstPos[idx * 3 + 1] = cy + (Math.random() - 0.5) * 0.65 * this.rigScale;
+      this.burstPos[idx * 3 + 2] = cz + (Math.random() - 0.5) * 0.35 * this.rigScale;
 
       this.burstVel[idx * 3] = Math.sin(phi) * Math.cos(theta) * speed;
       this.burstVel[idx * 3 + 1] = Math.cos(phi) * speed * 0.85 + 0.35;
       this.burstVel[idx * 3 + 2] = Math.sin(phi) * Math.sin(theta) * speed;
 
-      const maxLife = 0.85 + Math.random() * 1.15;
+      const maxLife = 1.15 + Math.random() * 1.45;
       this.burstLife[idx] = 1.0;
       this.burstMaxLife[idx] = maxLife;
-      this.burstSize[idx] = 10 + Math.random() * 18;
+      this.burstSize[idx] = 9 + Math.random() * 17;
     }
   }
 
   /**
-   * Subtle continuous golden dust wake emitted around the active tree or moving hand.
+   * Lively outward golden stardust radiating continuously from the tree into the room.
    */
-  emitAmbientSpark(count = 3) {
+  emitAmbientSpark(count = 4) {
     if (this.visibility < 0.1) return;
     const cx = this.rig.position.x;
-    const cy = this.rig.position.y + (0.1 + Math.random() * 1.6 * this.morph) * this.rigScale;
+    const cy = this.rig.position.y + (0.08 + Math.random() * 1.85 * this.morph) * this.rigScale;
     const cz = this.rig.position.z;
 
     for (let k = 0; k < count; k++) {
@@ -1228,19 +1426,20 @@ export class ChristmasTreeScene {
       this.burstCursor = (this.burstCursor + 1) % this.burstCount;
 
       const angle = Math.random() * Math.PI * 2;
-      const rad = (0.12 + Math.random() * (0.2 + 0.65 * this.morph)) * this.rigScale;
+      const rad = (0.14 + Math.random() * (0.24 + 0.95 * this.morph)) * this.rigScale;
 
       this.burstPos[idx * 3] = cx + Math.cos(angle) * rad;
       this.burstPos[idx * 3 + 1] = cy;
       this.burstPos[idx * 3 + 2] = cz + Math.sin(angle) * rad;
 
-      this.burstVel[idx * 3] = Math.cos(angle) * (0.15 + Math.random() * 0.35);
-      this.burstVel[idx * 3 + 1] = (this.morph > 0.5 ? 0.18 : -0.35) + (Math.random() - 0.5) * 0.25;
-      this.burstVel[idx * 3 + 2] = Math.sin(angle) * (0.15 + Math.random() * 0.35);
+      const outSpd = this.morph > 0.5 ? 0.45 + Math.random() * 0.95 : 0.15 + Math.random() * 0.3;
+      this.burstVel[idx * 3] = Math.cos(angle) * outSpd;
+      this.burstVel[idx * 3 + 1] = (this.morph > 0.5 ? 0.24 : -0.38) + (Math.random() - 0.5) * 0.35;
+      this.burstVel[idx * 3 + 2] = Math.sin(angle) * outSpd;
 
-      this.burstLife[idx] = 0.85;
-      this.burstMaxLife[idx] = 0.9 + Math.random() * 0.9;
-      this.burstSize[idx] = 8 + Math.random() * 12;
+      this.burstLife[idx] = 0.92;
+      this.burstMaxLife[idx] = 1.1 + Math.random() * 1.15;
+      this.burstSize[idx] = 8 + Math.random() * 14;
     }
   }
 
@@ -1251,14 +1450,17 @@ export class ChristmasTreeScene {
     const safeDt = Math.min(dt, 0.05);
 
     this.targetVisibility = handInput.active ? 1.0 : 0.0;
-    this.targetMorph = handInput.openness;
+    // Snap cleanly to full 1.0 bloom once palm opens past threshold so top never lingers half-formed
+    this.targetMorph = handInput.openness > 0.54
+      ? 1.0
+      : (handInput.openness < 0.26 ? 0.0 : (handInput.openness - 0.26) / 0.28);
 
     // Smooth visibility fade
-    const visRate = handInput.active ? 7.5 : 3.2;
+    const visRate = handInput.active ? 9.5 : 3.4;
     this.visibility += (this.targetVisibility - this.visibility) * (1 - Math.exp(-visRate * safeDt));
 
-    // Snappy morph when blooming open, magnetic pull when closing fist
-    const morphRate = this.targetMorph > this.morph ? 5.6 : 6.8;
+    // Snappy bloom when opening palm (zero top lag), decisive magnetic collapse when closing fist
+    const morphRate = this.targetMorph > this.morph ? 10.5 : 8.5;
     this.morph += (this.targetMorph - this.morph) * (1 - Math.exp(-morphRate * safeDt));
 
     // Anchor rig to world-projected hand position
@@ -1287,9 +1489,9 @@ export class ChristmasTreeScene {
     this.spinVelocity += (0.34 - this.spinVelocity) * (1 - Math.exp(-2.8 * safeDt));
     this.treeGroup.rotation.y += this.spinVelocity * safeDt;
 
-    // Emit gentle ambient sparks
-    if (this.visibility > 0.2 && Math.random() < 0.72) {
-      this.emitAmbientSpark(this.morph > 0.5 ? 2 : 3);
+    // Emit lively ambient golden dust around the tree & hand
+    if (this.visibility > 0.2 && Math.random() < 0.88) {
+      this.emitAmbientSpark(this.morph > 0.5 ? 4 : 3);
     }
 
     // Integrate burst particle physics

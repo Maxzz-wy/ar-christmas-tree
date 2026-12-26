@@ -4,11 +4,11 @@
  * Three.js particle Christmas tree, optical screen-blend flares, touch demo mode,
  * pure filming mode, and 3-layer composite AR photo snapshot.
  */
-import { loadThree } from "./loader.js";
-import { HandTracker } from "./handTracker.js";
-import { ChristmasTreeScene } from "./treeScene.js?v=2";
-import { OpticalFxLayer } from "./opticalFx.js?v=2";
-import { MagicAudio } from "./audioFx.js";
+import { loadThree } from "./loader.js?v=3";
+import { HandTracker } from "./handTracker.js?v=3";
+import { ChristmasTreeScene } from "./treeScene.js?v=3";
+import { OpticalFxLayer } from "./opticalFx.js?v=3";
+import { MagicAudio } from "./audioFx.js?v=3";
 
 const dom = {
   video: document.getElementById("camera-video"),
@@ -246,12 +246,12 @@ async function handleStartDemo() {
 
     // Trigger an immediate magical welcome bloom!
     app.treeScene.morph = 0.05;
-    app.treeScene.visibility = 0.8;
+    app.treeScene.visibility = 0.85;
     setTimeout(() => {
-      app.treeScene.triggerBloomBurst(170);
-      app.opticalFx.triggerBloomStreaks(window.innerWidth * 0.5, window.innerHeight * 0.52, 42);
+      app.treeScene.triggerBloomBurst(240);
+      app.opticalFx.triggerBloomStreaks(window.innerWidth * 0.5, window.innerHeight * 0.52, 64);
       app.audio.playBloomChime();
-    }, 120);
+    }, 100);
 
     showToast("触控模式：拖动移动圣诞树，按住按钮凝聚星核", 3000);
   } catch (err) {
@@ -456,16 +456,16 @@ function renderLoop(nowMs) {
   // Detect decisive gesture state transitions for explosive burst & sound chime!
   const currentZone = !input.active
     ? "none"
-    : input.openness > 0.64
+    : input.openness > 0.52
       ? "open"
-      : input.openness < 0.34
+      : input.openness < 0.30
         ? "fist"
         : app.prevGestureZone;
 
   if (currentZone !== app.prevGestureZone) {
     if (currentZone === "open" && (app.prevGestureZone === "fist" || app.prevGestureZone === "none")) {
-      app.treeScene.triggerBloomBurst(170);
-      app.opticalFx.triggerBloomStreaks(anchors.mid.x, anchors.mid.y, 44);
+      app.treeScene.triggerBloomBurst(240);
+      app.opticalFx.triggerBloomStreaks(anchors.mid.x, anchors.mid.y, 68);
       app.audio.playBloomChime();
       updateGestureBadge("open", app.touchMode ? "🖐️ 触控模式 · 圣诞树已绽放" : "🖐️ 张掌绽放 · 3D 圣诞树");
     } else if (currentZone === "fist") {

@@ -25,27 +25,49 @@ export class OpticalFxLayer {
   }
 
   _initAtmosphere() {
-    // 26 out-of-focus warm bokeh circles drifting softly across the AR frame (Screenshot 1)
-    this.bokehOrbs = Array.from({ length: 26 }, (_, i) => ({
+    // 36 multi-depth warm out-of-focus bokeh circles (including larger lens bokeh near corners like Screenshot 1)
+    this.bokehOrbs = Array.from({ length: 36 }, (_, i) => {
+      const isForeground = i < 10;
+      // Push foreground large bokeh gently toward outer perimeter so tree center stays super sharp
+      let x = Math.random();
+      let y = Math.random();
+      if (isForeground) {
+        const ang = (i / 10) * Math.PI * 2 + Math.random() * 0.45;
+        const rad = 0.36 + Math.random() * 0.24;
+        x = (0.5 + Math.cos(ang) * rad + 1) % 1;
+        y = (0.5 + Math.sin(ang) * rad + 1) % 1;
+      }
+      return {
+        x,
+        y,
+        r: isForeground ? 26 + Math.random() * 30 : 9 + Math.random() * 20,
+        vx: (Math.random() - 0.5) * (isForeground ? 0.022 : 0.016),
+        vy: (Math.random() - 0.5) * 0.015 - 0.005,
+        phase: Math.random() * Math.PI * 2,
+        colorIdx: i % 4,
+        alpha: isForeground ? 0.34 + Math.random() * 0.28 : 0.28 + Math.random() * 0.42,
+      };
+    });
+
+    // 68 delicate 4-point diamond stars (✦) twinkling across the outer AR space
+    this.twinkleStars = Array.from({ length: 68 }, () => ({
       x: Math.random(),
       y: Math.random(),
-      r: 10 + Math.random() * 34,
-      vx: (Math.random() - 0.5) * 0.018,
-      vy: (Math.random() - 0.5) * 0.015 - 0.004,
+      size: 2.6 + Math.random() * 5.6,
       phase: Math.random() * Math.PI * 2,
-      colorIdx: i % 4,
-      alpha: 0.25 + Math.random() * 0.45,
+      speed: 1.8 + Math.random() * 2.8,
+      driftX: (Math.random() - 0.5) * 0.016,
+      driftY: (Math.random() - 0.5) * 0.016,
     }));
 
-    // 44 delicate 4-point diamond stars (✦) twinkling across the whole screen
-    this.twinkleStars = Array.from({ length: 44 }, () => ({
+    // 54 floating soft micro-dust motes across the camera view
+    this.outerMotes = Array.from({ length: 54 }, () => ({
       x: Math.random(),
       y: Math.random(),
-      size: 2.8 + Math.random() * 5.2,
+      r: 1.0 + Math.random() * 2.4,
+      vx: (Math.random() - 0.5) * 0.024,
+      vy: 0.012 + Math.random() * 0.028,
       phase: Math.random() * Math.PI * 2,
-      speed: 1.6 + Math.random() * 2.6,
-      driftX: (Math.random() - 0.5) * 0.012,
-      driftY: (Math.random() - 0.5) * 0.012,
     }));
 
     // Radial shooting stardust streaks pool
@@ -63,40 +85,40 @@ export class OpticalFxLayer {
   /**
    * Trigger dramatic shooting-star explosion when palm opens (Fist -> Christmas Tree!).
    */
-  triggerBloomStreaks(originX, originY, count = 42) {
+  triggerBloomStreaks(originX, originY, count = 68) {
     this.burstFlash = 1.0;
     for (let i = 0; i < count; i++) {
-      const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
-      const speed = 260 + Math.random() * 580;
+      const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.28;
+      const speed = 280 + Math.random() * 680;
       this.streaks.push({
-        x: originX + (Math.random() - 0.5) * 28,
-        y: originY + (Math.random() - 0.5) * 36,
+        x: originX + (Math.random() - 0.5) * 34,
+        y: originY + (Math.random() - 0.5) * 44,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        length: 26 + Math.random() * 68,
-        width: 1.1 + Math.random() * 1.9,
+        length: 30 + Math.random() * 82,
+        width: 1.1 + Math.random() * 2.0,
         life: 1.0,
-        decay: 0.9 + Math.random() * 0.8,
-        warm: Math.random() < 0.65,
+        decay: 0.72 + Math.random() * 0.68,
+        warm: Math.random() < 0.62,
       });
     }
   }
 
   _spawnAmbientStreak(originX, originY, spreadPx) {
-    if (this.streaks.length > 72) return;
+    if (this.streaks.length > 115) return;
     const angle = Math.random() * Math.PI * 2;
-    const startR = spreadPx * (0.25 + Math.random() * 0.55);
-    const speed = 95 + Math.random() * 210;
+    const startR = spreadPx * (0.38 + Math.random() * 0.85);
+    const speed = 130 + Math.random() * 280;
     this.streaks.push({
       x: originX + Math.cos(angle) * startR,
       y: originY + Math.sin(angle) * startR,
       vx: Math.cos(angle) * speed,
       vy: Math.sin(angle) * speed,
-      length: 16 + Math.random() * 44,
-      width: 0.9 + Math.random() * 1.3,
-      life: 0.9,
-      decay: 0.75 + Math.random() * 0.65,
-      warm: Math.random() < 0.55,
+      length: 22 + Math.random() * 56,
+      width: 0.95 + Math.random() * 1.45,
+      life: 0.95,
+      decay: 0.62 + Math.random() * 0.55,
+      warm: Math.random() < 0.56,
     });
   }
 
@@ -256,26 +278,26 @@ export class OpticalFxLayer {
         theme.flareRgb
       );
 
-      // Gentle ongoing radial shooting streaks while the tree is open
-      if (Math.random() < 0.34 * treePower) {
-        this._spawnAmbientStreak(anchors.mid.x, anchors.mid.y, treeH * 0.52);
+      // Lively ongoing radial shooting streaks radiating outward across the screen (Screenshot 1!)
+      if (Math.random() < 0.72 * treePower) {
+        this._spawnAmbientStreak(anchors.mid.x, anchors.mid.y, treeH * 0.58);
       }
 
-      // 3. Dreamy Out-of-Focus Bokeh Light Circles across the AR screen
+      // 3. Rich Multi-Depth Out-of-Focus Bokeh Light Circles across the AR screen
       for (const b of this.bokehOrbs) {
         b.x = (b.x + b.vx * safeDt + 1) % 1;
         b.y = (b.y + b.vy * safeDt + 1) % 1;
-        const pulse = 0.72 + 0.28 * Math.sin(elapsedSec * 1.4 + b.phase);
+        const pulse = 0.74 + 0.26 * Math.sin(elapsedSec * 1.4 + b.phase);
         const bx = b.x * w;
         const by = b.y * h;
-        const a = b.alpha * 0.42 * pulse * treePower;
+        const a = b.alpha * 0.52 * pulse * treePower;
         if (a < 0.015) continue;
 
         const rgb = theme.bokehRgbs[b.colorIdx % theme.bokehRgbs.length];
-        const grad = ctx.createRadialGradient(bx, by, b.r * 0.15, bx, by, b.r);
-        grad.addColorStop(0.0, this._rgba(rgb, a * 0.72));
-        grad.addColorStop(0.76, this._rgba(rgb, a * 0.92));
-        grad.addColorStop(0.92, this._rgba(rgb, a * 0.35));
+        const grad = ctx.createRadialGradient(bx, by, b.r * 0.12, bx, by, b.r);
+        grad.addColorStop(0.0, this._rgba(rgb, a * 0.68));
+        grad.addColorStop(0.78, this._rgba(rgb, a * 0.95));
+        grad.addColorStop(0.93, this._rgba(rgb, a * 0.42));
         grad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
 
         ctx.fillStyle = grad;
@@ -284,12 +306,25 @@ export class OpticalFxLayer {
         ctx.fill();
       }
 
-      // 4. Twinkling 4-point diamond stars (✦) across the full AR view
+      // 4. Floating outer-air micro-stardust motes across the camera frame
+      for (const m of this.outerMotes) {
+        m.x = (m.x + m.vx * safeDt + 1) % 1;
+        m.y = (m.y + m.vy * safeDt + 1) % 1;
+        const tw = 0.45 + 0.55 * Math.sin(elapsedSec * 2.4 + m.phase);
+        const alpha = 0.48 * tw * treePower;
+        if (alpha < 0.03) continue;
+        ctx.fillStyle = `rgba(255, 250, 236, ${alpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(m.x * w, m.y * h, m.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 5. Delicate 4-point diamond stars (✦) twinkling across the outer AR space
       for (const s of this.twinkleStars) {
         s.x = (s.x + s.driftX * safeDt + 1) % 1;
         s.y = (s.y + s.driftY * safeDt + 1) % 1;
-        const tw = Math.pow(Math.max(0, Math.sin(elapsedSec * s.speed + s.phase)), 3.0);
-        this._drawDiamondSparkle(ctx, s.x * w, s.y * h, s.size * (0.65 + 0.4 * tw), tw * 0.48 * treePower);
+        const tw = Math.pow(Math.max(0, Math.sin(elapsedSec * s.speed + s.phase)), 2.6);
+        this._drawDiamondSparkle(ctx, s.x * w, s.y * h, s.size * (0.68 + 0.42 * tw), tw * 0.54 * treePower);
       }
     }
 

@@ -82,12 +82,12 @@ export class HandTracker {
     this.lastVideoTime = -1;
     this.lastDetectMs = 0;
 
-    // One-Euro filters for ultra-steady AR anchoring
-    this.filterX = new OneEuroFilter(1.8, 0.08, 1.0);
-    this.filterY = new OneEuroFilter(1.8, 0.08, 1.0);
-    this.filterScale = new OneEuroFilter(1.1, 0.03, 1.0);
-    this.filterRoll = new OneEuroFilter(1.2, 0.02, 1.0);
-    this.filterOpenness = new OneEuroFilter(2.4, 0.05, 1.0);
+    // One-Euro filters for ultra-steady AR anchoring & snappy gesture response
+    this.filterX = new OneEuroFilter(2.2, 0.10, 1.0);
+    this.filterY = new OneEuroFilter(2.2, 0.10, 1.0);
+    this.filterScale = new OneEuroFilter(1.2, 0.04, 1.0);
+    this.filterRoll = new OneEuroFilter(1.4, 0.03, 1.0);
+    this.filterOpenness = new OneEuroFilter(5.2, 0.22, 1.0);
 
     // Latest state
     this.state = {
@@ -206,9 +206,9 @@ export class HandTracker {
       const tip = pts[tipIdx];
 
       // Metric 1: Tip distance from wrist normalized by palm length
-      // Closed fist ≈ 0.85..1.15; Open finger ≈ 1.75..2.15
+      // Closed fist ≈ 0.85..1.10; Relaxed open finger ≈ 1.58..2.05
       const tipToWrist = dist3(tip, wrist) / palmLen;
-      const distScore = clamp((tipToWrist - 1.12) / 0.72, 0, 1);
+      const distScore = clamp((tipToWrist - 1.06) / 0.54, 0, 1);
 
       // Metric 2: Finger straightness via cosine similarity of (pip - mcp) and (tip - pip)
       const v1x = pip.x - mcp.x;
@@ -220,19 +220,19 @@ export class HandTracker {
       const len1 = Math.hypot(v1x, v1y, v1z) + 1e-5;
       const len2 = Math.hypot(v2x, v2y, v2z) + 1e-5;
       const cosAngle = (v1x * v2x + v1y * v2y + v1z * v2z) / (len1 * len2);
-      // Curled finger has cosAngle < 0.2; extended finger has cosAngle > 0.75
-      const straightScore = clamp((cosAngle - 0.15) / 0.7, 0, 1);
+      // Curled finger has cosAngle < 0.15; comfortable open finger has cosAngle > 0.62
+      const straightScore = clamp((cosAngle - 0.10) / 0.54, 0, 1);
 
-      totalExtension += distScore * 0.58 + straightScore * 0.42;
+      totalExtension += distScore * 0.56 + straightScore * 0.44;
     }
 
     // Thumb extension: tip(4) distance from pinky MCP(17) relative to palm length
     const thumbSpread = dist3(pts[4], pts[17]) / palmLen;
-    const thumbScore = clamp((thumbSpread - 0.72) / 0.68, 0, 1);
+    const thumbScore = clamp((thumbSpread - 0.68) / 0.58, 0, 1);
 
-    const raw = (totalExtension / 4) * 0.84 + thumbScore * 0.16;
-    // Apply gentle S-curve for decisive fist vs. open feel while preserving continuous morphing
-    return clamp(raw, 0, 1);
+    const raw = (totalExtension / 4) * 0.86 + thumbScore * 0.14;
+    // Remap with generous top/bottom plateaus so relaxed open palm cleanly hits 1.0 with zero top lag
+    return clamp((raw - 0.14) / 0.62, 0, 1);
   }
 
   /**
@@ -243,8 +243,8 @@ export class HandTracker {
       return this.state;
     }
 
-    // Run inference at up to ~35Hz (plenty smooth with One-Euro filter, saves mobile battery)
-    if (nowMs - this.lastDetectMs < 26) {
+    // Run inference at up to ~48Hz for snappy open-palm response
+    if (nowMs - this.lastDetectMs < 20) {
       return this.state;
     }
     if (video.currentTime === this.lastVideoTime) {
@@ -363,9 +363,9 @@ export class HandTracker {
       this.videoNormToScreen(p.x, p.y, vw, vh, viewW, viewH, mirrored)
     );
 
-    if (openness < 0.32) {
+    if (openness < 0.30) {
       this.state.gesture = "fist";
-    } else if (openness > 0.66) {
+    } else if (openness > 0.54) {
       this.state.gesture = "open";
     } else {
       this.state.gesture = "morphing";
